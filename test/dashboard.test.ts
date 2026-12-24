@@ -313,3 +313,59 @@ describe("W5.1 dashboard — SPA read endpoints accept the cookie alone", () => 
     expect(res.status).toBe(401);
   });
 });
+
+describe("W5.1 dashboard — retired webhook URLs stay out of cookie-authed history", () => {
+  const RETIRED = "https://hooks.test.invalid/retired-secret";
+  const CURRENT = "https://hooks.test.invalid/current-secret";
+
+  async function bearer(path: string, method = "GET", body?: unknown): Promise<string> {
+    const res = await getRaw(path, {
+      method,
+      headers: { ...AUTH_HEADER, "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    return await res.text();
+  }
+
+  /** Configure a webhook, record a metrics snapshot of it, then replace it. */
+  async function seedRetiredWebhook(): Promise<void> {
+    await bearer("/register", "POST", { holder_id: "redact-runner" });
+    for (const url of [RETIRED, CURRENT]) {
+      await bearer("/config", "PATCH", {
+        key: "alert_webhooks_json",
+        value: JSON.stringify([{ url, kinds: [] }]),
+      });
+      if (url === RETIRED) await bearer("/ops/snapshot");
+    }
+    await bearer("/config", "PATCH", { key: "short_max", value: "4" });
+  }
+
+  // redact=0 checks that the caller cannot switch the redaction off.
+  it.each(["/config/history?from=0", "/metrics/range?from=0", "/config/history?from=0&redact=0", "/metrics/range?from=0&redact=0"])(
+    "GET %s: redacted for the cookie, complete for Bearer",
+    async (path) => {
+      await seedRetiredWebhook();
+      expect(await bearer(path)).toContain("retired-secret");
+
+      const cookie = sessionCookieFrom(await login(PASSWORD));
+      const res = await getRaw(path, {
+        headers: { cookie: `dashboard_session=${cookie}` },
+      });
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain("-secret");
+      expect(text).toContain("[redacted]");
+    },
+  );
+
+  it("leaves other config keys readable in the audit history", async () => {
+    await seedRetiredWebhook();
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw("/config/history?from=0&key=short_max", {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    const { rows } = (await res.json()) as { rows: Array<{ new_value: string }> };
+    expect(rows.map((r) => r.new_value)).toEqual(["4"]);
+  });
+});

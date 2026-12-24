@@ -113,7 +113,7 @@ rotating one cannot disrupt the others.
 | `test/config_state.test.ts` | Vitest suite (11 tests, W5.3) — GET / PATCH / heartbeat embedding |
 | `test/signals.test.ts` | Vitest suite (10 tests, W5.4) — POST /signal validation + register/heartbeat embedding |
 | `test/rate_limit.test.ts` | Vitest suite (10 tests, W5.6) — token-bucket math + fetch-handler integration |
-| `test/dashboard.test.ts` | Vitest suite (31 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
+| `test/dashboard.test.ts` | Vitest suite (36 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
 
@@ -429,7 +429,7 @@ Endpoints involved:
 | `POST /dashboard/login` | Form submission; on success sets `dashboard_session` cookie and redirects to `/`. |
 | `POST /dashboard/logout` | Clears the cookie. The "Sign out" button in the top bar posts here. |
 | `GET /ops/snapshot` | JSON aggregate consumed by the SPA. Accepts EITHER the dashboard cookie OR a Bearer header. |
-| `GET /metrics/range`, `GET /config/history` | Chart time series and config audit drawer data. Same dual auth as `/ops/snapshot`. |
+| `GET /metrics/range`, `GET /config/history` | Chart time series and config audit drawer data. Same dual auth as `/ops/snapshot`; with the cookie alone, `alert_webhooks_json` values are returned as `[redacted]`. |
 
 ### Visual
 

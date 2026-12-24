@@ -1255,6 +1255,10 @@ export interface SignalsResponse {
 // W5.3 — ConfigState DO: runtime-tunable values
 // ───────────────────────────────────────────────────────────────────────────
 
+/** Stands in for `alert_webhooks_json` in history returned to a browser:
+ *  webhook URLs can carry credentials and stay valid after being replaced. */
+export const REDACTED_WEBHOOKS = "[redacted]";
+
 /**
  * Set of operator-tunable keys that the ConfigState DO accepts. Restricted
  * to a small, explicit allowlist so a misconfigured PATCH cannot inject

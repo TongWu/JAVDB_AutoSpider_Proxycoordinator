@@ -7,6 +7,7 @@ import {
   ConfigResponseWithMerged,
   ConfigSnapshot,
   Env,
+  REDACTED_WEBHOOKS,
 } from "./types";
 import { pruneLogTable } from "./event_log_helpers";
 
@@ -232,6 +233,7 @@ export class ConfigState implements DurableObject {
    *
    * Returns audit rows from ``config_audit_log`` in descending timestamp order.
    * ``key`` is optional — when absent, all keys are returned.
+   * ``redact=1`` (set by the Worker for cookie-authed callers) hides webhook URLs.
    */
   private handleConfigHistory(request: Request): Response {
     if (request.method !== "GET") {
@@ -254,6 +256,14 @@ export class ConfigState implements DurableObject {
       : Array.from(
           this.state.storage.sql.exec(baseSql + " ORDER BY ts DESC", from, to),
         );
+    if (url.searchParams.get("redact") === "1") {
+      for (const r of rows) {
+        if (r.key !== "alert_webhooks_json") continue;
+        // Keep null / "" so "not set" and "cleared" stay distinguishable.
+        if (r.old_value) r.old_value = REDACTED_WEBHOOKS;
+        if (r.new_value) r.new_value = REDACTED_WEBHOOKS;
+      }
+    }
     return jsonResponse({ rows });
   }
 

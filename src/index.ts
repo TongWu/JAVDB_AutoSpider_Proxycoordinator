@@ -618,7 +618,7 @@ export default {
         case "/config/history":
           return await forwardToConfigStateDo(
             env,
-            "/do/config/history?" + url.searchParams.toString(),
+            "/do/config/history?" + historyQuery(request, env, url),
             "GET",
             null,
           );
@@ -637,7 +637,7 @@ export default {
         }
         case "/metrics/range":
           return await forwardToMetricsStateDo(
-            env, `/do/metrics/range?${url.searchParams.toString()}`, "GET", null,
+            env, `/do/metrics/range?${historyQuery(request, env, url)}`, "GET", null,
           );
         case "/metrics/prune": {
           const body = await request.json();
@@ -711,6 +711,17 @@ function checkAuth(request: Request, env: Env): boolean {
   const provided = extractBearerToken(request);
   if (!provided) return false;
   return constantTimeEqual(provided, token);
+}
+
+/**
+ * Query string for the history DOs that retain old config values. Callers
+ * without a valid Bearer token (dashboard cookie only) get `redact=1`, which
+ * overrides any `redact` they sent themselves.
+ */
+function historyQuery(request: Request, env: Env, url: URL): string {
+  const query = new URLSearchParams(url.searchParams);
+  query.set("redact", checkAuth(request, env) ? "0" : "1");
+  return query.toString();
 }
 
 /**
