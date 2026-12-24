@@ -189,7 +189,8 @@ roster, change or delete an entry, or call any other endpoint. Never put
 by token is off.
 
 ```bash
-openssl rand -hex 32 | wrangler secret put PROXY_REGISTER_TOKEN
+openssl rand -hex 32    # keep a copy for the deployment script
+wrangler secret put PROXY_REGISTER_TOKEN
 ```
 
 ## proxy_id consistency (CRITICAL)
@@ -389,7 +390,7 @@ The loop stops at the first rejected entry. Fix it and run the loop again.
 `proxy_pool.json` has the same content as the `PROXY_POOL_JSON` secret:
 
 ```bash
-jq -c '.[]' proxy_pool.json | while read -r entry; do
+jq -c '.[] | .https //= ""' proxy_pool.json | while read -r entry; do
   curl --fail-with-body -sS -X POST "$PROXY_COORDINATOR_URL/proxy_pool" \
     -H "Authorization: Bearer $PROXY_COORDINATOR_TOKEN" \
     -H 'Content-Type: application/json' --data "$entry" ||
