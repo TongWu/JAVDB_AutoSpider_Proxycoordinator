@@ -753,7 +753,7 @@ ${commonDashboardStyles()}
   function renderLoginState(_data){
     var body = $("login-state-body");
     // Phase-1 ADR-008 — surface non-sensitive fields + Force re-login
-    // button. Cookie itself never crosses this surface.
+    // button. The Worker sends has_cookie instead of the cookie itself.
     fetch("/login_state", { credentials: "same-origin" })
       .then(function(r){ return r.status === 200 ? r.json() : null; })
       .then(function(s){
@@ -764,7 +764,7 @@ ${commonDashboardStyles()}
         }
         var pill = s.has_active_lease
           ? '<span class="pill warn">' + T("lease held") + '</span>'
-          : (s.cookie ? '<span class="pill ok">' + T("cookie ready") + '</span>' : '<span class="pill bad">' + T("no cookie") + '</span>');
+          : (s.has_cookie ? '<span class="pill ok">' + T("cookie ready") + '</span>' : '<span class="pill bad">' + T("no cookie") + '</span>');
         $("login-badge").textContent = "v" + (s.version || 0);
         var html = '<div style="padding:14px 16px">'
           + '<div style="display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:12.5px">'

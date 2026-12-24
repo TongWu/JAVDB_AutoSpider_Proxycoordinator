@@ -113,7 +113,7 @@ rotating one cannot disrupt the others.
 | `test/config_state.test.ts` | Vitest suite (11 tests, W5.3) — GET / PATCH / heartbeat embedding |
 | `test/signals.test.ts` | Vitest suite (10 tests, W5.4) — POST /signal validation + register/heartbeat embedding |
 | `test/rate_limit.test.ts` | Vitest suite (10 tests, W5.6) — token-bucket math + fetch-handler integration |
-| `test/dashboard.test.ts` | Vitest suite (17 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
+| `test/dashboard.test.ts` | Vitest suite (20 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation + /login_state redaction |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
 
@@ -238,6 +238,9 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/login_state
 
 All require `Authorization: Bearer <PROXY_COORDINATOR_TOKEN>`; the DO
 state is a single SQLite-backed snapshot (see `src/global_login_state.ts`).
+
+`GET /login_state` also accepts the dashboard session cookie, but then
+returns `has_cookie` (boolean) in place of `cookie`.
 
 | Method + path | Body | Returns | Purpose |
 |---|---|---|---|
@@ -429,6 +432,7 @@ Endpoints involved:
 | `POST /dashboard/login` | Form submission; on success sets `dashboard_session` cookie and redirects to `/`. |
 | `POST /dashboard/logout` | Clears the cookie. The "Sign out" button in the top bar posts here. |
 | `GET /ops/snapshot` | JSON aggregate consumed by the SPA. Accepts EITHER the dashboard cookie OR a Bearer header. |
+| `GET /login_state` | Polled by the Login state panel. A dashboard session gets `has_cookie`, never the JavDB cookie itself; Bearer callers get the full response. |
 
 ### Visual
 
@@ -458,7 +462,8 @@ to override. Minimum 60 s, max 30 days, hard-clamped server-side.
 
 `GlobalLoginState` is **deliberately omitted** from `/ops/snapshot`
 (the decrypted JavDB cookie must never ride along in a payload reachable
-via the operator's browser session).
+via the operator's browser session). `GET /login_state` enforces the same
+rule by redacting the cookie for dashboard sessions.
 
 ### Proxy enumeration
 

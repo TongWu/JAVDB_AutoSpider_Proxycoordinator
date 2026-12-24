@@ -5,6 +5,7 @@ import {
   ConfigSnapshot,
   Env,
   LeaseRequest,
+  LoginStateGetResponse,
   ReportRequest,
 } from "./types";
 import { renderDashboardHtml, commonDashboardStyles, escapeHtmlForServer } from "./dashboard_html";
@@ -178,7 +179,8 @@ const DELETE_ALLOWED_PATHS = new Set<string>([
  * - `GET  /state?proxy_id=...` — debug snapshot.
  *
  * Cross-runtime login state (GlobalLoginState DO, addressed by `idFromName("global")`):
- * - `GET  /login_state`                  — current logged-in proxy + decrypted cookie.
+ * - `GET  /login_state`                  — current logged-in proxy + decrypted cookie
+ *   (Bearer only; a dashboard session gets `has_cookie` instead of `cookie`).
  * - `POST /login_state/acquire_lease`    — mutex for the next re-login attempt.
  * - `POST /login_state/publish`          — publish a fresh cookie (lease holder only).
  * - `POST /login_state/invalidate`       — mark current cookie bad (optimistic version lock).
@@ -293,8 +295,13 @@ export default {
           if (!proxyId) return jsonResponse({ error: "missing proxy_id" }, 400);
           return await forwardToProxyDo(env, proxyId, "/do/state", null);
         }
-        case "/login_state":
-          return await forwardToGlobalLoginStateDo(env, "/do/login_state/get", "GET", null);
+        case "/login_state": {
+          const resp = await forwardToGlobalLoginStateDo(env, "/do/login_state/get", "GET", null);
+          if (checkAuth(request, env)) return resp;
+          // Dashboard session: the plaintext JavDB cookie must not reach the browser.
+          const { cookie, ...rest } = (await resp.json()) as LoginStateGetResponse;
+          return jsonResponse({ ...rest, has_cookie: Boolean(cookie) }, resp.status);
+        }
         case "/login_state/acquire_lease": {
           const body = await request.json();
           return await forwardToGlobalLoginStateDo(
