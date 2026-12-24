@@ -281,6 +281,11 @@ describe("Phase 4 — login drill-down", () => {
     expect(html).toContain("renderLoginState(data");
   });
 
+  it("login pill reads has_cookie, not the plaintext cookie field", () => {
+    expect(html).toContain("s.has_cookie ?");
+    expect(html).not.toMatch(/\bs\.cookie\b/);
+  });
+
   it("login drawer summary chips render counts by event_kind", () => {
     expect(html).toContain("event_kind");  // summary loop
   });
