@@ -232,3 +232,7 @@ CONFIG_AUDIT_LOG_RETENTION_DAYS = "365"
 
 # Secrets (set via `wrangler secret put`):
 #   PROXY_COORDINATOR_TOKEN — bearer token required on every /lease, /report
+#   PROXY_POOL_ENCRYPTION_KEY — ADR-065: encrypts the proxy roster. Keep a copy:
+#     if it is lost or changed, every proxy URL must be entered again.
+#   PROXY_REGISTER_TOKEN — ADR-065, optional: lets a deployment script add a
+#     proxy via POST /proxy_pool, and nothing else.
