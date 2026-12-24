@@ -5,7 +5,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import type { Env } from "../src/types";
+import { type Env, loadThrottleConfig } from "../src/types";
 
 declare module "cloudflare:test" {
   interface ProvidedEnv extends Env {}
@@ -598,5 +598,13 @@ describe("E.4.3 — edge-case throttle tests", () => {
     for (const ts of s1.requestTimestamps) {
       expect(ts).toBeGreaterThan(now - 7200 * 1000);
     }
+  });
+});
+
+describe("throttle ceiling (ADR-067 D2)", () => {
+  it("is the same in wrangler.toml and in the fallbacks", () => {
+    const ceiling = { shortMax: 3, longMax: 22, extraMax: 110 };
+    expect(loadThrottleConfig(env as unknown as Env)).toMatchObject(ceiling);
+    expect(loadThrottleConfig({} as Env)).toMatchObject(ceiling);
   });
 });
