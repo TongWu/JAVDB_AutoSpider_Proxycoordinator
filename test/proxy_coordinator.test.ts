@@ -433,11 +433,11 @@ describe("P1-A — backwards compat", () => {
     expect(r.banned).toBe(false);
   });
 
-  it("legacy kind=failure still pushes a cfEvent and updates penalty_factor", async () => {
+  it("kind=failure no longer updates penalty_factor (ADR-067 D4)", async () => {
     const proxy = `p1a-fail-back-${crypto.randomUUID()}`;
     await report(proxy, "failure");
     const r = await lease(proxy, 0);
-    expect(r.penalty_factor).toBe(1.3);
+    expect(r.penalty_factor).toBe(1.0);
   });
 });
 
@@ -481,14 +481,13 @@ describe("P2-D — health snapshot", () => {
     expect(r.penalty_factor).toBe(1.0);
   });
 
-  it("kind=failure bumps both cfEvents AND failureEvents", async () => {
+  it("kind=failure bumps failureEvents but not cfEvents", async () => {
     const proxy = `p2d-failure-${crypto.randomUUID()}`;
     await report(proxy, "failure");
     const r = await lease(proxy, 0);
     expect(r.health!.failure_count).toBe(1);
     expect(r.health!.success_count).toBe(0);
-    // failure also updates the penalty factor (legacy behaviour).
-    expect(r.penalty_factor).toBeGreaterThanOrEqual(1.3);
+    expect(r.penalty_factor).toBe(1.0);
   });
 
   it("score reflects success/failure ratio", async () => {

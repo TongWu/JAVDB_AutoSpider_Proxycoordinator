@@ -441,11 +441,9 @@ export class ProxyCoordinator implements DurableObject {
       }
     } else if (rawKind === "failure") {
       kind = "failure";
-      state.cfEvents.push(now);
-      // P2-D — track failure separately from cfEvents so a runner that
-      // only reports plain ``failure`` (no CF challenge) still moves
-      // the health needle.  cfEvents already mirrors this when CF
-      // attribution is present, but health needs the broader signal.
+      // P2-D — moves the health needle only.  A plain failure is no evidence
+      // that the site pushed back, so it must not raise the penalty: a client
+      // fault once doubled every sleep this way (ADR-067 D4).
       state.failureEvents.push(now);
     } else if (rawKind === "success") {
       // P2-D — happy-path counter for the health scorer.  Does NOT
