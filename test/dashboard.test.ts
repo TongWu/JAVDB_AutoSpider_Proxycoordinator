@@ -24,6 +24,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import worker, {
   _resetRateLimitBucketsForTesting,
+  _seedRateLimitBucketForTesting,
 } from "../src/index";
 
 const BEARER = "test-token";
@@ -359,6 +360,25 @@ describe("W5.1 dashboard — retired webhook URLs stay out of cookie-authed hist
     },
   );
 
+  it("redacts a snapshot whose merged entry is not an object", async () => {
+    await bearer("/metrics/record", "POST", {
+      ts: Date.now(),
+      source: "cron",
+      payload: {
+        runners: { active_runners: [{}] },
+        config: { merged: { alert_webhooks_json: RETIRED } },
+      },
+    });
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw("/metrics/range?from=0", {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("-secret");
+    expect(text).toContain("[redacted]");
+  });
+
   it("leaves other config keys readable in the audit history", async () => {
     await seedRetiredWebhook();
     const cookie = sessionCookieFrom(await login(PASSWORD));
@@ -367,5 +387,19 @@ describe("W5.1 dashboard — retired webhook URLs stay out of cookie-authed hist
     });
     const { rows } = (await res.json()) as { rows: Array<{ new_value: string }> };
     expect(rows.map((r) => r.new_value)).toEqual(["4"]);
+  });
+});
+
+describe("W5.1 dashboard — rate limit follows the validated credential", () => {
+  it("an invalid Bearer header does not move a cookie caller off the dashboard bucket", async () => {
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    _seedRateLimitBucketForTesting("dashboard", 0, Date.now());
+    const res = await getRaw("/metrics/range?from=0&to=1000", {
+      headers: {
+        cookie: `dashboard_session=${cookie}`,
+        authorization: "Bearer not-the-token",
+      },
+    });
+    expect(res.status).toBe(429);
   });
 });

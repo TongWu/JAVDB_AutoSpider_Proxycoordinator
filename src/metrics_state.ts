@@ -68,8 +68,10 @@ function redactWebhooks(payload: any): any {
   if (config?.values?.alert_webhooks_json) {
     config.values.alert_webhooks_json = REDACTED_WEBHOOKS;
   }
-  if (config?.merged?.alert_webhooks_json) {
-    config.merged.alert_webhooks_json.value = REDACTED_WEBHOOKS;
+  const merged = config?.merged?.alert_webhooks_json;
+  if (merged) {
+    // Rebuilt, not mutated: /metrics/record does not validate the entry's shape.
+    config.merged.alert_webhooks_json = { value: REDACTED_WEBHOOKS, source: merged.source };
   }
   return payload;
 }

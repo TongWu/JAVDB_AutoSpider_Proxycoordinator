@@ -254,12 +254,12 @@ export default {
     // probes can't poison legitimate tokens' buckets, and BEFORE the
     // route switch so a depleted bucket short-circuits cheap routes.
     //
-    // Bucket key: the Bearer token if present (machine-to-machine
+    // Bucket key: the Bearer token if valid (machine-to-machine
     // workflow), or the literal "dashboard" sentinel for cookie-authed
     // requests — operator polling at 30 s is well under any sane limit
     // but we still want it metered so a runaway dashboard tab is
     // visible in metrics.
-    const bucketKey = extractBearerToken(request) || (cookieAuth ? "dashboard" : "");
+    const bucketKey = checkAuth(request, env) ? extractBearerToken(request) : "dashboard";
     const capacity = resolveRateLimitCapacity(env);
     if (bucketKey && !rateLimitAllow(bucketKey, capacity, Date.now())) {
       return jsonResponse({ error: "rate_limited" }, 429);
