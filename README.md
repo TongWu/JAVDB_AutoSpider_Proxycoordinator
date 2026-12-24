@@ -118,9 +118,9 @@ rotating one cannot disrupt the others.
 | `test/dashboard.test.ts` | Vitest suite (17 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
-| `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (60 tests, ADR-065) — storage, encryption, access levels |
+| `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (62 tests, ADR-065) — storage, encryption, access levels |
 
-Total: **550 tests** across 28 files.
+Total: **552 tests** across 28 files.
 
 ## Auth
 
@@ -227,7 +227,7 @@ GitHub repo Variables as `PROXY_COORDINATOR_URL`.
 ```bash
 npm install
 npx wrangler dev          # http://localhost:8787
-npx vitest run            # 550 unit tests
+npx vitest run            # 552 unit tests
 npx tsc --noEmit          # type-check
 ```
 

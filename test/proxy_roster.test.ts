@@ -43,6 +43,8 @@ describe("isValidProxyUrl", () => {
     "http://" + "h".repeat(2048) + ":80",
     // Well-formed at a glance, but not usable as a URL.
     "http://1.2.3.999:80", "http://a<b:80", "http://[::::]:80", "http://u:p[x@h:80",
+    // ``new URL()`` reads a backslash as the start of the path.
+    "http://h\\:80", "http://u\\:p@h:80",
   ])("rejects %j", (u) => expect(isValidProxyUrl(u)).toBe(false));
 });
 
@@ -131,9 +133,12 @@ describe("proxy roster DO", () => {
     expect(await post({ name: "B", http: U2, position: 1 }, "register")).toMatchObject({
       status: 403, body: { error: "position_not_allowed" },
     });
-    expect(await post({ name: "Z" }, "register")).toMatchObject({
-      status: 400, body: { error: "http_required" },
-    });
+    // Without a URL the answer would tell whether the name exists, and where.
+    for (const name of ["A", "Z"]) {
+      expect(await post({ name }, "register")).toMatchObject({
+        status: 400, body: { error: "http_required" },
+      });
+    }
   });
 
   it("holds at most MAX_ROSTER_SIZE proxies", async () => {

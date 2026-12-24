@@ -519,7 +519,7 @@ ${commonDashboardStyles()}
     "Updated": "更新于",
     "Edit": "修改",
     "Delete": "删除",
-    "Cannot be decrypted. Edit it and enter the URL again.": "无法解密。请点击修改并重新输入地址。",
+    "Cannot be decrypted. Edit it and enter all its URLs again.": "无法解密。请点击修改并重新输入全部地址。",
     "The roster is empty.": "名册为空。",
     "This name is already in the roster. Use Edit instead.": "名册中已有这个名称，请改用“修改”。",
     "Proxy roster unavailable": "代理名册不可用",
@@ -1076,7 +1076,7 @@ ${commonDashboardStyles()}
     var html = '<table><tr><th>#</th><th>' + T("Name") + '</th><th>' + T("Address") + '</th><th>' + T("Updated") + '</th><th>' + T("Ops") + '</th></tr>';
     proxies.forEach(function(p){
       var address = p.error
-        ? '<span class="pill bad">' + T("Cannot be decrypted. Edit it and enter the URL again.") + '</span>'
+        ? '<span class="pill bad">' + T("Cannot be decrypted. Edit it and enter all its URLs again.") + '</span>'
         : '<code>' + esc(p.http) + '</code>' + (p.https !== p.http ? ' <code>' + esc(p.https) + '</code>' : '');
       html += '<tr><td class="muted">' + p.position + '</td>'
         + '<td><code>' + esc(p.name) + '</code></td>'
@@ -1087,8 +1087,11 @@ ${commonDashboardStyles()}
     });
     $("proxy-roster").innerHTML = html + '</table>';
   }
+  // Changes when the form is opened or closed, so a late answer leaves a newer form alone.
+  var rosterFormSeq = 0;
   /** Open the form for a new proxy, or for *editName*. */
   function openRosterForm(editName){
+    rosterFormSeq++;
     var f = $("proxy-roster-form");
     f.reset();
     f.elements.name.value = editName || "";
@@ -1100,6 +1103,7 @@ ${commonDashboardStyles()}
     (editName ? f.elements.http : f.elements.name).focus();
   }
   function closeRosterForm(){
+    rosterFormSeq++;
     var f = $("proxy-roster-form");
     f.reset();
     f.hidden = true;
@@ -1119,22 +1123,28 @@ ${commonDashboardStyles()}
     if(f.elements.reset_https.checked) body.https = "";
     if(f.elements.position.value) body.position = Number(f.elements.position.value);
     var submit = f.querySelector("[type=submit]");
+    var seq = rosterFormSeq;
     submit.disabled = true;
     $("roster-message").textContent = "";
     postJson("/proxy_pool", body).then(function(r){
-      if(r.ok){ closeRosterForm(); return loadProxyRoster(); }
+      if(r.ok){
+        if(seq === rosterFormSeq) closeRosterForm();
+        return loadProxyRoster();
+      }
       return r.json().then(function(d){ throw new Error(d.error || "HTTP " + r.status); });
     }).catch(function(err){
-      $("roster-message").textContent = err.message;
+      if(seq === rosterFormSeq) $("roster-message").textContent = err.message;
+      else alert(body.name + ": " + err.message);
     }).finally(function(){ submit.disabled = false; });
   });
   function deleteRosterProxy(name){
     fetch("/proxy_pool?name=" + encodeURIComponent(name), {
       method: "DELETE", credentials: "same-origin",
     }).then(function(r){
-      if(!r.ok) alert(T("Delete failed") + ": HTTP " + r.status);
-      return loadProxyRoster();
-    });
+      if(!r.ok) throw new Error("HTTP " + r.status);
+    }).catch(function(err){
+      alert(T("Delete failed") + ": " + err.message);
+    }).then(loadProxyRoster);
   }
   // end of proxy roster
 

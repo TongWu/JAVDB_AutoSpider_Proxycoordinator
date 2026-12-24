@@ -22,9 +22,10 @@ const HKDF_INFO = "aes-gcm-key";
 
 // Matched against the raw string: ``new URL()`` drops a default port, which
 // would make "http://host:80" look like it has none. Brackets are excluded from
-// the credentials because Python's URL parser rejects them.
+// the credentials because Python's URL parser rejects them, and backslashes
+// because ``new URL()`` reads them as "/".
 const PROXY_URL_RE =
-  /^(https?|socks5):\/\/([^\s\x00-\x1f\x7f/?#@[\]]+@)?(\[[0-9a-fA-F:.]+\]|[^\s\x00-\x1f\x7f/?#@:[\]]+):(\d{1,5})\/?$/;
+  /^(https?|socks5):\/\/([^\s\x00-\x1f\x7f/\\?#@[\]]+@)?(\[[0-9a-fA-F:.]+\]|[^\s\x00-\x1f\x7f/\\?#@:[\]]+):(\d{1,5})\/?$/;
 
 export function isValidProxyUrl(raw: string): boolean {
   if (raw.length > MAX_URL_LEN) return false;
@@ -163,6 +164,10 @@ export class ProxyRoster {
     }
     if (position !== undefined && !(Number.isInteger(position) && (position as number) >= 1)) {
       return respond({ error: "invalid_position" }, 400);
+    }
+    // Otherwise the answer would tell whether the name exists, and where.
+    if (access === "register" && http === undefined) {
+      return respond({ error: "http_required" }, 400);
     }
     if (http !== undefined && !(typeof http === "string" && isValidProxyUrl(http))) {
       return respond({ error: "invalid_http" }, 400);
