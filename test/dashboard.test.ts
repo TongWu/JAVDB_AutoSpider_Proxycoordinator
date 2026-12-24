@@ -417,3 +417,78 @@ describe("W5.1 dashboard — rate limit follows the validated credential", () =>
     expect(res.status).toBe(201);
   });
 });
+
+describe("W5.1 dashboard — /login_state cookie privacy", () => {
+  const JAVDB_COOKIE = "_jdb_session=super-secret-value";
+
+  async function postBearer(path: string, body: unknown): Promise<void> {
+    const res = await getRaw(path, {
+      method: "POST",
+      headers: { ...AUTH_HEADER, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+  }
+
+  /** Publish a JavDB cookie the way a runner does: lease, then publish. */
+  async function publishJavdbCookie(): Promise<void> {
+    await postBearer("/login_state/acquire_lease", {
+      holder_id: "runner-A",
+      target_proxy_name: "JP-1",
+      ttl_ms: 60_000,
+    });
+    await postBearer("/login_state/publish", {
+      holder_id: "runner-A",
+      proxy_name: "JP-1",
+      cookie: JAVDB_COOKIE,
+    });
+  }
+
+  async function dashboardHeaders(): Promise<Record<string, string>> {
+    const session = sessionCookieFrom(await login(PASSWORD));
+    return { cookie: `dashboard_session=${session}` };
+  }
+
+  it("dashboard session sees has_cookie but never the plaintext", async () => {
+    const headers = await dashboardHeaders();
+    const before = await getRaw("/login_state", { headers });
+    expect(await before.json()).toMatchObject({ has_cookie: false });
+
+    await publishJavdbCookie();
+    const res = await getRaw("/login_state", { headers });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("super-secret-value");
+    const data = JSON.parse(text) as Record<string, unknown>;
+    expect(data).not.toHaveProperty("cookie");
+    expect(data).toMatchObject({
+      has_cookie: true,
+      proxy_name: "JP-1",
+      version: 1,
+      has_active_lease: true,
+    });
+  });
+
+  it("an invalid Bearer header does not upgrade a dashboard session", async () => {
+    await publishJavdbCookie();
+    const res = await getRaw("/login_state", {
+      headers: { ...(await dashboardHeaders()), authorization: "Bearer wrong" },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain("super-secret-value");
+  });
+
+  it("Bearer callers still get the full response, even alongside a session", async () => {
+    await publishJavdbCookie();
+    for (const extra of [{}, await dashboardHeaders()]) {
+      const res = await getRaw("/login_state", {
+        headers: { ...extra, ...AUTH_HEADER },
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as Record<string, unknown>;
+      expect(data.cookie).toBe(JAVDB_COOKIE);
+      expect(data).not.toHaveProperty("has_cookie");
+    }
+  });
+});
