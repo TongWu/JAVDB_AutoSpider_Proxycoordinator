@@ -21,14 +21,21 @@ const HKDF_SALT = "proxy-roster-v1";
 const HKDF_INFO = "aes-gcm-key";
 
 // Matched against the raw string: ``new URL()`` drops a default port, which
-// would make "http://host:80" look like it has none.
+// would make "http://host:80" look like it has none. Brackets are excluded from
+// the credentials because Python's URL parser rejects them.
 const PROXY_URL_RE =
-  /^(https?|socks5):\/\/([^\s\x00-\x1f\x7f/?#@]+@)?(\[[0-9a-fA-F:.]+\]|[^\s\x00-\x1f\x7f/?#@:[\]]+):(\d{1,5})\/?$/;
+  /^(https?|socks5):\/\/([^\s\x00-\x1f\x7f/?#@[\]]+@)?(\[[0-9a-fA-F:.]+\]|[^\s\x00-\x1f\x7f/?#@:[\]]+):(\d{1,5})\/?$/;
 
 export function isValidProxyUrl(raw: string): boolean {
   if (raw.length > MAX_URL_LEN) return false;
   const port = Number(PROXY_URL_RE.exec(raw)?.[4] ?? 0);
-  return port >= 1 && port <= 65535;
+  if (port < 1 || port > 65535) return false;
+  try {
+    new URL(raw);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function maskProxyUrl(raw: string): string {

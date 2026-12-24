@@ -937,9 +937,3 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { "content-type": "application/json" },
   });
 }
-
-/**
- * URL-safe base64 without padding.  Workers ship a global ``btoa`` that only
- * accepts binary strings, so we hand-roll the byte → string conversion to
- * avoid a needless dependency on a node compat shim.
- */

@@ -63,6 +63,11 @@ export async function decryptString(key: CryptoKey, ciphertext: string): Promise
   return new TextDecoder().decode(plain);
 }
 
+/**
+ * URL-safe base64 without padding.  Workers ship a global ``btoa`` that only
+ * accepts binary strings, so we hand-roll the byte → string conversion to
+ * avoid a needless dependency on a node compat shim.
+ */
 function base64UrlEncode(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.byteLength; i++) {

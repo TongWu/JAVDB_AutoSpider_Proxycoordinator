@@ -118,9 +118,9 @@ rotating one cannot disrupt the others.
 | `test/dashboard.test.ts` | Vitest suite (17 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
-| `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (56 tests, ADR-065) — storage, encryption, access levels |
+| `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (60 tests, ADR-065) — storage, encryption, access levels |
 
-Total: **546 tests** across 28 files.
+Total: **550 tests** across 28 files.
 
 ## Auth
 
@@ -227,7 +227,7 @@ GitHub repo Variables as `PROXY_COORDINATOR_URL`.
 ```bash
 npm install
 npx wrangler dev          # http://localhost:8787
-npx vitest run            # 546 unit tests
+npx vitest run            # 550 unit tests
 npx tsc --noEmit          # type-check
 ```
 
@@ -384,13 +384,16 @@ jq -n --arg name "$PROXY_NAME" --arg http "$PROXY_URL" '{name: $name, http: $htt
 
 ### Import an existing pool
 
+The loop stops at the first rejected entry. Fix it and run the loop again.
+
 `proxy_pool.json` has the same content as the `PROXY_POOL_JSON` secret:
 
 ```bash
 jq -c '.[]' proxy_pool.json | while read -r entry; do
-  curl -fsS -X POST "$PROXY_COORDINATOR_URL/proxy_pool" \
+  curl --fail-with-body -sS -X POST "$PROXY_COORDINATOR_URL/proxy_pool" \
     -H "Authorization: Bearer $PROXY_COORDINATOR_TOKEN" \
-    -H 'Content-Type: application/json' --data "$entry"
+    -H 'Content-Type: application/json' --data "$entry" ||
+    { echo "stopped at $(jq -r .name <<<"$entry")"; break; }
 done
 ```
 

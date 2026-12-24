@@ -41,6 +41,8 @@ describe("isValidProxyUrl", () => {
     "", "1.2.3.4:7890", "ftp://h:21", "http://h", "http://h:0", "http://h:65536",
     "http://u:p@ss@h:80", "http://h:80/path", "http://h :80", "http://h:80\n",
     "http://" + "h".repeat(2048) + ":80",
+    // Well-formed at a glance, but not usable as a URL.
+    "http://1.2.3.999:80", "http://a<b:80", "http://[::::]:80", "http://u:p[x@h:80",
   ])("rejects %j", (u) => expect(isValidProxyUrl(u)).toBe(false));
 });
 
