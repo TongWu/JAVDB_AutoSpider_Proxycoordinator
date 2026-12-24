@@ -44,6 +44,13 @@ export interface Env {
   CONFIG_AUDIT_LOG_RETENTION_DAYS?: string;
   LEASE_ANALYTICS?: AnalyticsEngineDataset;
   PROXY_COORDINATOR_TOKEN: string;
+  /** ADR-065 — encrypts the proxy roster at rest. Separate from the token
+   *  above so rotating the token does not destroy the roster. Unset means
+   *  roster reads and writes answer 503. */
+  PROXY_POOL_ENCRYPTION_KEY?: string;
+  /** ADR-065 — optional add-only token for proxy deployment scripts. Accepted
+   *  on ``POST /proxy_pool`` and nowhere else; unset disables it. */
+  PROXY_REGISTER_TOKEN?: string;
   SHORT_WINDOW_SEC?: string;
   SHORT_MAX?: string;
   LONG_WINDOW_SEC?: string;

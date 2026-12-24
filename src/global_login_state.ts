@@ -26,6 +26,7 @@ import {
 } from "./types";
 import { pruneLogTable } from "./event_log_helpers";
 import { recordAndDispatch } from "./alert_dispatcher";
+import { decryptString, deriveAesKey, encryptString } from "./secret_box";
 
 /**
  * GlobalLoginState — singleton DO that arbitrates a single shared JavDB
@@ -119,9 +120,8 @@ interface GlobalLoginStateData {
 }
 
 const STORAGE_KEY = "state";
-const IV_BYTES = 12;
-const HKDF_SALT = new TextEncoder().encode("global-login-state-v1");
-const HKDF_INFO = new TextEncoder().encode("aes-gcm-key");
+const HKDF_SALT = "global-login-state-v1";
+const HKDF_INFO = "aes-gcm-key";
 
 /**
  * Cap on the cookie payload accepted by ``publish``.  16 KiB comfortably fits
@@ -784,58 +784,16 @@ export class GlobalLoginState implements DurableObject {
         "PROXY_COORDINATOR_TOKEN unset — cannot derive cookie encryption key",
       );
     }
-    const ikm = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(token),
-      "HKDF",
-      false,
-      ["deriveKey"],
-    );
-    this.cachedKey = await crypto.subtle.deriveKey(
-      {
-        name: "HKDF",
-        hash: "SHA-256",
-        salt: HKDF_SALT,
-        info: HKDF_INFO,
-      },
-      ikm,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["encrypt", "decrypt"],
-    );
+    this.cachedKey = await deriveAesKey(token, HKDF_SALT, HKDF_INFO);
     return this.cachedKey;
   }
 
   private async encrypt(plaintext: string): Promise<string> {
-    const key = await this.getKey();
-    const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-    const ct = new Uint8Array(
-      await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv },
-        key,
-        new TextEncoder().encode(plaintext),
-      ),
-    );
-    const combined = new Uint8Array(iv.byteLength + ct.byteLength);
-    combined.set(iv, 0);
-    combined.set(ct, iv.byteLength);
-    return base64UrlEncode(combined);
+    return encryptString(await this.getKey(), plaintext);
   }
 
   private async decrypt(ciphertext: string): Promise<string> {
-    const key = await this.getKey();
-    const combined = base64UrlDecode(ciphertext);
-    if (combined.byteLength <= IV_BYTES) {
-      throw new Error("ciphertext shorter than IV");
-    }
-    const iv = combined.slice(0, IV_BYTES);
-    const ct = combined.slice(IV_BYTES);
-    const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv },
-      key,
-      ct,
-    );
-    return new TextDecoder().decode(plain);
+    return decryptString(await this.getKey(), ciphertext);
   }
 }
 
@@ -978,28 +936,4 @@ function jsonResponse(body: unknown, status = 200): Response {
     status,
     headers: { "content-type": "application/json" },
   });
-}
-
-/**
- * URL-safe base64 without padding.  Workers ship a global ``btoa`` that only
- * accepts binary strings, so we hand-roll the byte → string conversion to
- * avoid a needless dependency on a node compat shim.
- */
-function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-function base64UrlDecode(str: string): Uint8Array {
-  const padded = str.replace(/-/g, "+").replace(/_/g, "/");
-  const padLen = (4 - (padded.length % 4)) % 4;
-  const binary = atob(padded + "=".repeat(padLen));
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
 }

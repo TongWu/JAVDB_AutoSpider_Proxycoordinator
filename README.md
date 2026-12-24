@@ -105,6 +105,8 @@ rotating one cannot disrupt the others.
 | `src/runner_registry.ts` | `RunnerRegistry` singleton DO: live runner list + drift detection + W5.4 operator signals |
 | `src/config_state.ts` | `ConfigState` singleton DO (W5.3): versioned snapshot of operator-tunable runtime config |
 | `src/work_distributor.ts` | `WorkDistributor` singleton DO (W5.2): dedup'd FIFO queue with visibility leases |
+| `src/proxy_roster.ts` | Proxy roster (ADR-065): encrypted proxy pool inside the `RunnerRegistry` DO |
+| `src/secret_box.ts` | Shared AES-GCM helper for secrets at rest |
 | `src/types.ts` | Env / payload / response type definitions for every DO |
 | `test/proxy_coordinator.test.ts` | Vitest suite (43 tests) — throttle math, auth, P2-D health snapshots |
 | `test/global_login_state.test.ts` | Vitest suite (85 tests) — lease, publish, invalidate, encryption, isolation |
@@ -116,12 +118,13 @@ rotating one cannot disrupt the others.
 | `test/dashboard.test.ts` | Vitest suite (17 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
+| `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (62 tests, ADR-065) — storage, encryption, access levels |
 
-Total: **260 tests** across 10 files.
+Total: **552 tests** across 28 files.
 
 ## Auth
 
-Two distinct auth surfaces, never to be confused:
+Three distinct auth surfaces, never to be confused:
 
 ### 1. Machine-to-machine: `PROXY_COORDINATOR_TOKEN` (Bearer)
 
@@ -177,6 +180,19 @@ To access the dashboard:
 External tools (curl, monitoring) still use the Bearer header on
 `/ops/snapshot` — both auth methods are accepted on that endpoint.
 
+### 3. Proxy registration: `PROXY_REGISTER_TOKEN` (optional)
+
+A token for the script that deploys a proxy. It can add a proxy to the
+[proxy roster](#proxy-roster-adr-065) and nothing else: it cannot read the
+roster, change or delete an entry, or call any other endpoint. Never put
+`PROXY_COORDINATOR_TOKEN` on a proxy host. Without this secret, registration
+by token is off.
+
+```bash
+openssl rand -hex 32    # keep a copy for the deployment script
+wrangler secret put PROXY_REGISTER_TOKEN
+```
+
 ## proxy_id consistency (CRITICAL)
 
 The DO is addressed via `env.PROXY_DO.idFromName(proxy_id)`.  All
@@ -212,7 +228,7 @@ GitHub repo Variables as `PROXY_COORDINATOR_URL`.
 ```bash
 npm install
 npx wrangler dev          # http://localhost:8787
-npx vitest run            # 260 unit tests
+npx vitest run            # 552 unit tests
 npx tsc --noEmit          # type-check
 ```
 
@@ -309,6 +325,78 @@ W5.3 config snapshot and W5.4 active signals.
 | `POST /heartbeat` | `{holder_id}` | Refresh `last_heartbeat`. Returns `alive=false` (not 404) for evicted holders so the client can re-register without treating it as fatal. Same `config` / `active_signals` embedding as `/register`. |
 | `POST /unregister` | `{holder_id}` | atexit cleanup. Idempotent — unknown holder returns `unregistered=false`. |
 | `GET /active_runners` | — | Read-only snapshot for ops dashboards. Does not refresh any heartbeat. |
+
+## Proxy roster (ADR-065)
+
+The proxy pool that GitHub Actions runs load when the `PROXY_POOL_JSON` secret
+is not set. The Worker only stores the list. It never connects to a proxy.
+
+| | Main token | Dashboard cookie | Registration token |
+|---|---|---|---|
+| `GET /proxy_pool` | full URLs | masked URLs | `401` |
+| `POST /proxy_pool` | add, change, reorder | add, change, reorder | add only |
+| `DELETE /proxy_pool?name=X` | yes | yes | `401` |
+
+`POST` body: `{ "name", "http", "https"?, "position"? }`
+
+- For an existing name, omitted fields keep their value.
+- `https` follows `http` unless you set it. `"https": ""` resets it.
+- `position` starts at 1. A new proxy goes last by default.
+- URLs need a scheme (`http`, `https` or `socks5`), a host and a port.
+  Percent-encode special characters in the password.
+- The roster holds at most 32 proxies.
+
+| Status | `status` or `error` | Meaning |
+|---|---|---|
+| `201` | `created` | New proxy added |
+| `200` | `updated`, `unchanged` | Existing proxy changed, or already as requested |
+| `400` | `invalid_name`, `invalid_http`, `invalid_https`, `invalid_position`, `invalid_json`, `http_required` | Fix the request |
+| `403` | `position_not_allowed` | The registration token cannot choose a position |
+| `409` | `exists_with_different_urls` | The registration token cannot change an entry. Use the dashboard |
+| `409` | `roster_full` | 32 proxies already |
+| `503` | `roster_key_missing`, `roster_undecryptable` | See "Encryption key" below |
+
+### Encryption key
+
+URLs are encrypted at rest with `PROXY_POOL_ENCRYPTION_KEY`, which is separate
+from `PROXY_COORDINATOR_TOKEN` so that rotating the token does not destroy the
+roster:
+
+```bash
+openssl rand -hex 32    # keep a copy in your password manager
+wrangler secret put PROXY_POOL_ENCRYPTION_KEY
+```
+
+**If you lose or change the key, the stored URLs cannot be recovered.** The
+dashboard still lists the names; edit each one and enter its URL again.
+
+### Register a proxy from its deployment script
+
+Safe to run again: an identical entry returns `200`.
+
+```bash
+# Test the proxy first, then register it.
+curl -fsS --max-time 20 -x "$PROXY_URL" -o /dev/null https://www.cloudflare.com/cdn-cgi/trace
+jq -n --arg name "$PROXY_NAME" --arg http "$PROXY_URL" '{name: $name, http: $http}' |
+  curl -fsS -X POST "$PROXY_COORDINATOR_URL/proxy_pool" \
+    -H "Authorization: Bearer $PROXY_REGISTER_TOKEN" \
+    -H 'Content-Type: application/json' --data @-
+```
+
+### Import an existing pool
+
+The loop stops at the first rejected entry. Fix it and run the loop again.
+
+`proxy_pool.json` has the same content as the `PROXY_POOL_JSON` secret:
+
+```bash
+jq -c '.[] | .https //= ""' proxy_pool.json | while read -r entry; do
+  curl --fail-with-body -sS -X POST "$PROXY_COORDINATOR_URL/proxy_pool" \
+    -H "Authorization: Bearer $PROXY_COORDINATOR_TOKEN" \
+    -H 'Content-Type: application/json' --data "$entry" ||
+    { echo "stopped at $(jq -r .name <<<"$entry")"; break; }
+done
+```
 
 ## Dynamic config (W5.3)
 

@@ -28,6 +28,7 @@ import {
   UnregisterRunnerResponse,
 } from "./types";
 import { pruneLogTable } from "./event_log_helpers";
+import { ProxyRoster } from "./proxy_roster";
 import { dispatchAlert, recordAlert } from "./alert_dispatcher";
 
 /**
@@ -94,10 +95,14 @@ export class RunnerRegistry implements DurableObject {
   /** SQL cursor for the proxies_seen table (Phase 2 / ADR-004). */
   private sql: SqlStorage;
 
+  /** ADR-065 — the proxy pool runners load at startup. */
+  private readonly proxyRoster: ProxyRoster;
+
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
     this.env = env;
     this.sql = state.storage.sql;
+    this.proxyRoster = new ProxyRoster(state, env);
     // Phase 2 / ADR-004 — proxies_seen: Worker-side proxy name register
     // populated from runner register payloads. Dashboard reads this to
     // enumerate all configured proxies (active + idle).
@@ -219,6 +224,8 @@ export class RunnerRegistry implements DurableObject {
           return await this.handlePostSignal(request);
         case "/do/signals":
           return await this.handleListSignals();
+        case "/do/proxy_pool":
+          return await this.proxyRoster.handle(request, url);
         // Phase 2 / ADR-004 — proxies_seen
         case "/do/proxies_seen":
           if (request.method === "GET") {
