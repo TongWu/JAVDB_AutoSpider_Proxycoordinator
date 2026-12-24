@@ -740,6 +740,8 @@ const COOKIE_AUTH_PATHS = new Set<string>([
   "/signals/history",
   "/runners/history",
   "/login/history",
+  "/config/history",
+  "/metrics/range",
   "/dashboard/logout",
   // Phase-1 ADR-008 — dashboard reads + mutation buttons go via cookie.
   "/sessions",

@@ -11,6 +11,7 @@
  *  - After login, GET / renders the dashboard HTML.
  *  - /ops/snapshot accepts EITHER the dashboard cookie OR a Bearer header.
  *  - /ops/snapshot returns 401 with no auth at all.
+ *  - Every endpoint the SPA and its drawers read accepts the cookie alone.
  *  - GlobalLoginState is NEVER reached by the snapshot (cookie privacy).
  *  - /dashboard/logout clears the cookie.
  */
@@ -282,5 +283,33 @@ describe("W5.1 dashboard — /ops/snapshot dual auth", () => {
     const text = await res.text();
     expect(text).not.toMatch(/login_state/i);
     expect(text).not.toMatch(/cookie/i);
+  });
+});
+
+describe("W5.1 dashboard — SPA read endpoints accept the cookie alone", () => {
+  // Every path dashboard_html.ts reads via fetch(). The SPA swallows a 401
+  // here and renders empty charts / drawers, so only this test notices.
+  const SPA_READ_PATHS = [
+    "/ops/snapshot",
+    "/login_state",
+    "/metrics/range?from=0&to=1000",
+    "/signals/history?from=0&to=1000",
+    "/runners/history?from=0&to=1000",
+    "/login/history?from=0&to=1000",
+    "/config/history?from=0&to=1000",
+  ];
+
+  it.each(SPA_READ_PATHS)("GET %s: 200 with only the cookie", async (path) => {
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw(path, {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+  });
+
+  it.each(SPA_READ_PATHS)("GET %s: 401 without credentials", async (path) => {
+    const res = await getRaw(path);
+    expect(res.status).toBe(401);
   });
 });
