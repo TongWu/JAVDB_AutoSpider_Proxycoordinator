@@ -115,6 +115,11 @@ ${commonDashboardStyles()}
   }
   .op-btn:hover:not(:disabled) { background: rgba(56,189,248,0.08); border-color: var(--accent); }
   .op-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .roster-form { padding: 14px 16px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 12px; }
+  .roster-form[hidden] { display: none; }
+  .roster-form input:not([type=checkbox]) { width: 100%; padding: 6px 9px; background: var(--input-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+  .roster-form input:read-only { color: var(--muted); }
+  .roster-form .wide { grid-column: 1 / -1; }
   .op-btn-danger { color: var(--bad); border-color: rgba(248, 113, 113, 0.40); }
   .op-btn-danger:hover:not(:disabled) { background: rgba(248,113,113,0.10); border-color: var(--bad); }
 
@@ -278,6 +283,34 @@ ${commonDashboardStyles()}
         <span style="font-size:10px;color:var(--muted)" data-i18n="WorkDistributor · Phase-3">WorkDistributor · Phase-3</span>
       </header>
       <div class="body" id="work-stats" style="padding:14px 16px"></div>
+    </div>
+    <div class="panel full" id="proxy-roster-panel">
+      <header>
+        <span><span data-i18n="Proxy roster">Proxy roster</span> <span class="badge" id="proxy-roster-count">0</span></span>
+        <button class="op-btn" data-roster-add="1" data-i18n="Add proxy">Add proxy</button>
+      </header>
+      <div class="body">
+        <form id="proxy-roster-form" class="roster-form" autocomplete="off" hidden>
+          <label for="roster-name" data-i18n="Name">Name</label>
+          <input id="roster-name" name="name" maxlength="256" required>
+          <label for="roster-http" data-i18n="HTTP URL">HTTP URL</label>
+          <input id="roster-http" name="http" autocomplete="off" spellcheck="false" placeholder="http://user:password@host:port">
+          <label for="roster-https" data-i18n="HTTPS URL (optional)">HTTPS URL (optional)</label>
+          <input id="roster-https" name="https" autocomplete="off" spellcheck="false">
+          <label for="roster-position" data-i18n="Position (optional)">Position (optional)</label>
+          <input id="roster-position" name="position" type="number" min="1" step="1">
+          <div class="wide" id="roster-edit-hints" hidden>
+            <label><input type="checkbox" name="reset_https"> <span data-i18n="Use the HTTP URL for HTTPS">Use the HTTP URL for HTTPS</span></label>
+            <div style="margin-top:6px;color:var(--muted)" data-i18n="Leave blank to keep the current value.">Leave blank to keep the current value.</div>
+          </div>
+          <div class="wide">
+            <button type="submit" class="op-btn" data-i18n="Save">Save</button>
+            <button type="button" class="op-btn" data-roster-cancel="1" data-i18n="Cancel">Cancel</button>
+            <span id="roster-message" role="alert" style="margin-left:8px;color:var(--bad)"></span>
+          </div>
+        </form>
+        <div id="proxy-roster"></div>
+      </div>
     </div>
     <div class="panel full">
       <header>
@@ -471,6 +504,27 @@ ${commonDashboardStyles()}
     "Ban": "封禁",
     "Unban": "解封",
     "edit": "编辑",
+    // proxy roster (ADR-065)
+    "Proxy roster": "代理名册",
+    "Add proxy": "添加代理",
+    "Name": "名称",
+    "HTTP URL": "HTTP 地址",
+    "HTTPS URL (optional)": "HTTPS 地址（可选）",
+    "Position (optional)": "位置（可选）",
+    "Use the HTTP URL for HTTPS": "HTTPS 使用与 HTTP 相同的地址",
+    "Leave blank to keep the current value.": "留空表示保持当前值。",
+    "Save": "保存",
+    "Cancel": "取消",
+    "Address": "地址",
+    "Updated": "更新于",
+    "Edit": "修改",
+    "Delete": "删除",
+    "Cannot be decrypted. Edit it and enter the URL again.": "无法解密。请点击修改并重新输入地址。",
+    "The roster is empty.": "名册为空。",
+    "This name is already in the roster. Use Edit instead.": "名册中已有这个名称，请改用“修改”。",
+    "Proxy roster unavailable": "代理名册不可用",
+    "Remove this proxy from the roster?": "要从名册中删除这个代理吗？",
+    "Delete failed": "删除失败",
   };
   function T(s){
     if(LANG === "zh" && Object.prototype.hasOwnProperty.call(I18N_ZH, s)){
@@ -997,6 +1051,93 @@ ${commonDashboardStyles()}
     });
   }
 
+  // ── ADR-065: proxy roster ───────────────────────────────────────────
+  // The list is re-rendered on every poll. The form is static markup, so a
+  // poll never clears what the operator is typing.
+  var rosterNames = [];
+  function loadProxyRoster(){
+    return fetch("/proxy_pool", { credentials: "same-origin" }).then(function(r){
+      if(r.status !== 200) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function(d){
+      renderProxyRoster(d.proxies || []);
+    }).catch(function(err){
+      $("proxy-roster-count").textContent = "—";
+      $("proxy-roster").innerHTML = '<div class="hint">' + T("Proxy roster unavailable") + ': ' + esc(err.message) + '</div>';
+    });
+  }
+  function renderProxyRoster(proxies){
+    rosterNames = proxies.map(function(p){ return p.name; });
+    $("proxy-roster-count").textContent = String(proxies.length);
+    if(proxies.length === 0){
+      $("proxy-roster").innerHTML = '<div class="hint">' + T("The roster is empty.") + '</div>';
+      return;
+    }
+    var html = '<table><tr><th>#</th><th>' + T("Name") + '</th><th>' + T("Address") + '</th><th>' + T("Updated") + '</th><th>' + T("Ops") + '</th></tr>';
+    proxies.forEach(function(p){
+      var address = p.error
+        ? '<span class="pill bad">' + T("Cannot be decrypted. Edit it and enter the URL again.") + '</span>'
+        : '<code>' + esc(p.http) + '</code>' + (p.https !== p.http ? ' <code>' + esc(p.https) + '</code>' : '');
+      html += '<tr><td class="muted">' + p.position + '</td>'
+        + '<td><code>' + esc(p.name) + '</code></td>'
+        + '<td>' + address + '</td>'
+        + '<td class="muted"><span title="' + esc(new Date(p.updated_ms).toLocaleString()) + '">' + fmtAge(p.updated_ms, Date.now()) + '</span></td>'
+        + '<td><button class="op-btn" data-roster-edit="' + esc(p.name) + '">' + T("Edit") + '</button> '
+        + '<button class="op-btn op-btn-danger" data-roster-delete="' + esc(p.name) + '">' + T("Delete") + '</button></td></tr>';
+    });
+    $("proxy-roster").innerHTML = html + '</table>';
+  }
+  /** Open the form for a new proxy, or for *editName*. */
+  function openRosterForm(editName){
+    var f = $("proxy-roster-form");
+    f.reset();
+    f.elements.name.value = editName || "";
+    f.elements.name.readOnly = Boolean(editName);
+    f.elements.http.required = !editName;
+    $("roster-edit-hints").hidden = !editName;
+    $("roster-message").textContent = "";
+    f.hidden = false;
+    (editName ? f.elements.http : f.elements.name).focus();
+  }
+  function closeRosterForm(){
+    var f = $("proxy-roster-form");
+    f.reset();
+    f.hidden = true;
+  }
+  $("proxy-roster-form").addEventListener("submit", function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var body = { name: f.elements.name.value.trim() };
+    if(!f.elements.name.readOnly && rosterNames.indexOf(body.name) >= 0){
+      $("roster-message").textContent = T("This name is already in the roster. Use Edit instead.");
+      return;
+    }
+    ["http", "https"].forEach(function(k){
+      var v = f.elements[k].value.trim();
+      if(v) body[k] = v;
+    });
+    if(f.elements.reset_https.checked) body.https = "";
+    if(f.elements.position.value) body.position = Number(f.elements.position.value);
+    var submit = f.querySelector("[type=submit]");
+    submit.disabled = true;
+    $("roster-message").textContent = "";
+    postJson("/proxy_pool", body).then(function(r){
+      if(r.ok){ closeRosterForm(); return loadProxyRoster(); }
+      return r.json().then(function(d){ throw new Error(d.error || "HTTP " + r.status); });
+    }).catch(function(err){
+      $("roster-message").textContent = err.message;
+    }).finally(function(){ submit.disabled = false; });
+  });
+  function deleteRosterProxy(name){
+    fetch("/proxy_pool?name=" + encodeURIComponent(name), {
+      method: "DELETE", credentials: "same-origin",
+    }).then(function(r){
+      if(!r.ok) alert(T("Delete failed") + ": HTTP " + r.status);
+      return loadProxyRoster();
+    });
+  }
+  // end of proxy roster
+
   function patchConfig(values){
     return fetch("/config", {
       method: "PATCH",
@@ -1045,6 +1186,15 @@ ${commonDashboardStyles()}
         }
         refresh();
       });
+      return;
+    }
+    if(t.hasAttribute("data-roster-add")){ openRosterForm(null); return; }
+    if(t.hasAttribute("data-roster-cancel")){ closeRosterForm(); return; }
+    var editName = t.getAttribute("data-roster-edit");
+    if(editName){ openRosterForm(editName); return; }
+    var deleteName = t.getAttribute("data-roster-delete");
+    if(deleteName){
+      if(confirm(T("Remove this proxy from the roster?") + "\\n" + deleteName)) deleteRosterProxy(deleteName);
       return;
     }
     var ackId = t.getAttribute("data-ack-alert");
@@ -1695,6 +1845,7 @@ ${commonDashboardStyles()}
 
   function refresh(){
     $("state").textContent = T("polling…");
+    loadProxyRoster();
     return Promise.all([
       fetch("/ops/snapshot", { credentials: "same-origin" }).then(function(r){
         if(r.status === 401){ window.location.href = "/"; throw new Error("auth"); }

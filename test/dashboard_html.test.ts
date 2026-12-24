@@ -639,3 +639,48 @@ describe("renderPolicySummaryBadge", () => {
     expect(html).toContain("3 disagreements");
   });
 });
+
+describe("ADR-065 — proxy roster panel", () => {
+  const html = renderDashboardHtml(new URL("https://dash.test/dashboard"));
+  const panel = html.slice(html.indexOf('id="proxy-roster-panel"'), html.indexOf('data-i18n="Per-proxy state"'));
+
+  it("has a list, a count and a form", () => {
+    for (const id of ["proxy-roster", "proxy-roster-count", "proxy-roster-form"]) {
+      expect(panel).toContain(`id="${id}"`);
+    }
+  });
+
+  it("keeps the form outside the re-rendered list, so polling cannot clear it", () => {
+    expect(panel).toMatch(/<div id="proxy-roster"><\/div>/);
+    expect(html).toContain('$("proxy-roster").innerHTML');
+    expect(html).not.toContain('$("proxy-roster-form").innerHTML');
+  });
+
+  it("keeps typed URLs out of autofill and spellcheck services", () => {
+    const inputs = panel.match(/<input[^>]*name="https?"[^>]*>/g) ?? [];
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      expect(input).toContain('autocomplete="off"');
+      expect(input).toContain('spellcheck="false"');
+    }
+  });
+
+  it("escapes names and addresses and confirms a delete", () => {
+    const fn = html.slice(html.indexOf("function renderProxyRoster"), html.indexOf("function openRosterForm"));
+    expect(fn).toContain("esc(p.name)");
+    expect(fn).toContain("esc(p.http)");
+    expect(fn).toContain("esc(p.https)");
+    expect(html).toMatch(/data-roster-delete"\);[\s\S]{0,120}confirm\(/);
+  });
+
+  it("has a Chinese string for every label", () => {
+    const zh = html.slice(html.indexOf("var I18N_ZH"), html.indexOf("function T(s)"));
+    const fns = html.slice(html.indexOf("function loadProxyRoster"), html.indexOf("// end of proxy roster"));
+    const keys = [
+      ...[...panel.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]),
+      ...[...fns.matchAll(/T\("([^"]+)"\)/g)].map((m) => m[1]),
+    ];
+    expect(keys.length).toBeGreaterThan(10);
+    for (const key of keys) expect(zh).toContain(`"${key}":`);
+  });
+});
