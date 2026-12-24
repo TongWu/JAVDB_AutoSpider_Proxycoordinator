@@ -115,12 +115,12 @@ rotating one cannot disrupt the others.
 | `test/config_state.test.ts` | Vitest suite (11 tests, W5.3) — GET / PATCH / heartbeat embedding |
 | `test/signals.test.ts` | Vitest suite (10 tests, W5.4) — POST /signal validation + register/heartbeat embedding |
 | `test/rate_limit.test.ts` | Vitest suite (10 tests, W5.6) — token-bucket math + fetch-handler integration |
-| `test/dashboard.test.ts` | Vitest suite (20 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation + /login_state redaction |
+| `test/dashboard.test.ts` | Vitest suite (44 tests, W5.1) — login flow + cookie auth + /ops/snapshot aggregation + /login_state redaction |
 | `test/recommend_proxy.test.ts` | Vitest suite (11 tests, W5.5) — cross-DO health ranking + filters |
 | `test/work_distributor.test.ts` | Vitest suite (16 tests, W5.2) — enqueue / pull / complete / release / stats |
 | `test/proxy_roster.test.ts`, `test/proxy_roster_routes.test.ts` | Vitest suites (62 tests, ADR-065) — storage, encryption, access levels |
 
-Total: **552 tests** across 28 files.
+Total: **580 tests** across 28 files.
 
 ## Auth
 
@@ -228,7 +228,7 @@ GitHub repo Variables as `PROXY_COORDINATOR_URL`.
 ```bash
 npm install
 npx wrangler dev          # http://localhost:8787
-npx vitest run            # 552 unit tests
+npx vitest run            # 580 unit tests
 npx tsc --noEmit          # type-check
 ```
 
@@ -520,6 +520,7 @@ Endpoints involved:
 | `POST /dashboard/login` | Form submission; on success sets `dashboard_session` cookie and redirects to `/`. |
 | `POST /dashboard/logout` | Clears the cookie. The "Sign out" button in the top bar posts here. |
 | `GET /ops/snapshot` | JSON aggregate consumed by the SPA. Accepts EITHER the dashboard cookie OR a Bearer header. |
+| `GET /metrics/range`, `GET /config/history` | Chart time series and config audit drawer data. Same dual auth as `/ops/snapshot`; with the cookie alone, `alert_webhooks_json` values are returned as `[redacted]`. |
 | `GET /login_state` | Polled by the Login state panel. A dashboard session gets `has_cookie`, never the JavDB cookie itself; Bearer callers get the full response. |
 
 ### Visual

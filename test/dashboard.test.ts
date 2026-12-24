@@ -11,6 +11,7 @@
  *  - After login, GET / renders the dashboard HTML.
  *  - /ops/snapshot accepts EITHER the dashboard cookie OR a Bearer header.
  *  - /ops/snapshot returns 401 with no auth at all.
+ *  - Every endpoint the SPA and its drawers read accepts the cookie alone.
  *  - GlobalLoginState is NEVER reached by the snapshot (cookie privacy).
  *  - /dashboard/logout clears the cookie.
  */
@@ -23,6 +24,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import worker, {
   _resetRateLimitBucketsForTesting,
+  _seedRateLimitBucketForTesting,
 } from "../src/index";
 
 const BEARER = "test-token";
@@ -282,6 +284,137 @@ describe("W5.1 dashboard — /ops/snapshot dual auth", () => {
     const text = await res.text();
     expect(text).not.toMatch(/login_state/i);
     expect(text).not.toMatch(/cookie/i);
+  });
+});
+
+describe("W5.1 dashboard — SPA read endpoints accept the cookie alone", () => {
+  // Every path dashboard_html.ts reads via fetch(). The SPA swallows a 401
+  // here and renders empty charts / drawers, so only this test notices.
+  const SPA_READ_PATHS = [
+    "/ops/snapshot",
+    "/login_state",
+    "/metrics/range?from=0&to=1000",
+    "/signals/history?from=0&to=1000",
+    "/runners/history?from=0&to=1000",
+    "/login/history?from=0&to=1000",
+    "/config/history?from=0&to=1000",
+    "/proxy_pool",
+  ];
+
+  it.each(SPA_READ_PATHS)("GET %s: 200 with only the cookie", async (path) => {
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw(path, {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+  });
+
+  it.each(SPA_READ_PATHS)("GET %s: 401 without credentials", async (path) => {
+    const res = await getRaw(path);
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("W5.1 dashboard — retired webhook URLs stay out of cookie-authed history", () => {
+  const RETIRED = "https://hooks.test.invalid/retired-secret";
+  const CURRENT = "https://hooks.test.invalid/current-secret";
+
+  async function bearer(path: string, method = "GET", body?: unknown): Promise<string> {
+    const res = await getRaw(path, {
+      method,
+      headers: { ...AUTH_HEADER, "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    return await res.text();
+  }
+
+  /** Configure a webhook, record a metrics snapshot of it, then replace it. */
+  async function seedRetiredWebhook(): Promise<void> {
+    await bearer("/register", "POST", { holder_id: "redact-runner" });
+    for (const url of [RETIRED, CURRENT]) {
+      await bearer("/config", "PATCH", {
+        key: "alert_webhooks_json",
+        value: JSON.stringify([{ url, kinds: [] }]),
+      });
+      if (url === RETIRED) await bearer("/ops/snapshot");
+    }
+    await bearer("/config", "PATCH", { key: "short_max", value: "4" });
+  }
+
+  // redact=0 checks that the caller cannot switch the redaction off.
+  it.each(["/config/history?from=0", "/metrics/range?from=0", "/config/history?from=0&redact=0", "/metrics/range?from=0&redact=0"])(
+    "GET %s: redacted for the cookie, complete for Bearer",
+    async (path) => {
+      await seedRetiredWebhook();
+      expect(await bearer(path)).toContain("retired-secret");
+
+      const cookie = sessionCookieFrom(await login(PASSWORD));
+      const res = await getRaw(path, {
+        headers: { cookie: `dashboard_session=${cookie}` },
+      });
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain("-secret");
+      expect(text).toContain("[redacted]");
+    },
+  );
+
+  it("redacts a snapshot whose merged entry is not an object", async () => {
+    await bearer("/metrics/record", "POST", {
+      ts: Date.now(),
+      source: "cron",
+      payload: {
+        runners: { active_runners: [{}] },
+        config: { merged: { alert_webhooks_json: RETIRED } },
+      },
+    });
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw("/metrics/range?from=0", {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain("-secret");
+    expect(text).toContain("[redacted]");
+  });
+
+  it("leaves other config keys readable in the audit history", async () => {
+    await seedRetiredWebhook();
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    const res = await getRaw("/config/history?from=0&key=short_max", {
+      headers: { cookie: `dashboard_session=${cookie}` },
+    });
+    const { rows } = (await res.json()) as { rows: Array<{ new_value: string }> };
+    expect(rows.map((r) => r.new_value)).toEqual(["4"]);
+  });
+});
+
+describe("W5.1 dashboard — rate limit follows the validated credential", () => {
+  it("an invalid Bearer header does not move a cookie caller off the dashboard bucket", async () => {
+    const cookie = sessionCookieFrom(await login(PASSWORD));
+    _seedRateLimitBucketForTesting("dashboard", 0, Date.now());
+    const res = await getRaw("/metrics/range?from=0&to=1000", {
+      headers: {
+        cookie: `dashboard_session=${cookie}`,
+        authorization: "Bearer not-the-token",
+      },
+    });
+    expect(res.status).toBe(429);
+  });
+
+  it("the registration token does not draw on the dashboard bucket", async () => {
+    _seedRateLimitBucketForTesting("dashboard", 0, Date.now());
+    const res = await getRaw("/proxy_pool", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-register-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "A", http: "http://proxy.test.invalid:1" }),
+    });
+    expect(res.status).toBe(201);
   });
 });
 

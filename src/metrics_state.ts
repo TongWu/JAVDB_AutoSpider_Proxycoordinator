@@ -1,5 +1,5 @@
 import { pruneLogTable } from "./event_log_helpers";
-import { Env } from "./types";
+import { Env, REDACTED_WEBHOOKS } from "./types";
 
 /**
  * Phase 2 / ADR-003 — MetricsState Durable Object.
@@ -62,6 +62,20 @@ function isPayloadActive(payload: Record<string, unknown>): boolean {
   return false;
 }
 
+/** Hide webhook URLs in the ConfigState response embedded in a snapshot. */
+function redactWebhooks(payload: any): any {
+  const config = payload?.config;
+  if (config?.values?.alert_webhooks_json) {
+    config.values.alert_webhooks_json = REDACTED_WEBHOOKS;
+  }
+  const merged = config?.merged?.alert_webhooks_json;
+  if (merged) {
+    // Rebuilt, not mutated: /metrics/record does not validate the entry's shape.
+    config.merged.alert_webhooks_json = { value: REDACTED_WEBHOOKS, source: merged.source };
+  }
+  return payload;
+}
+
 function isHourAnchor(ts: number): boolean {
   return ts % HOUR_MS < BUCKET_MS;
 }
@@ -120,7 +134,7 @@ export class MetricsState implements DurableObject {
     if (url.pathname === "/do/metrics/range" && request.method === "GET") {
       const from = parseInt(url.searchParams.get("from") ?? "0", 10);
       const to = parseInt(url.searchParams.get("to") ?? `${Date.now()}`, 10);
-      return this.handleRange(from, to);
+      return this.handleRange(from, to, url.searchParams.get("redact") === "1");
     }
     if (url.pathname === "/do/metrics/prune" && request.method === "POST") {
       const body = (await request.json()) as {
@@ -199,7 +213,7 @@ export class MetricsState implements DurableObject {
     });
   }
 
-  private handleRange(from: number, to: number): Response {
+  private handleRange(from: number, to: number, redact: boolean): Response {
     const rows = Array.from(
       this.sql.exec<{
         ts: number;
@@ -217,7 +231,7 @@ export class MetricsState implements DurableObject {
       ),
     ).map((r) => ({
       ts: r.ts,
-      payload: JSON.parse(r.payload),
+      payload: redact ? redactWebhooks(JSON.parse(r.payload)) : JSON.parse(r.payload),
       source: r.source,
       is_transition_marker: Boolean(r.is_transition_marker),
       is_heartbeat_anchor: Boolean(r.is_heartbeat_anchor),
