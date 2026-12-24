@@ -9,6 +9,7 @@ import {
 } from "./types";
 import { renderDashboardHtml, commonDashboardStyles, escapeHtmlForServer } from "./dashboard_html";
 import { recordAndDispatch } from "./alert_dispatcher";
+import type { RosterAccess } from "./proxy_roster";
 import {
   computeGlobalRecommendationBaseline,
   computeRecommendationPolicySummary,
@@ -151,6 +152,8 @@ const GET_ALLOWED_PATHS = new Set<string>([
   "/work/stats",
   "/metrics/range",
   "/proxies_seen",
+  // ADR-065
+  "/proxy_pool",
   // Phase-1 ADR-008
   "/sessions",
   "/alerts",
@@ -166,6 +169,8 @@ const PATCH_ALLOWED_PATHS = new Set<string>([
 /** Phase 2 / ADR-004 — DELETE-allowed routes for ops cleanup. */
 const DELETE_ALLOWED_PATHS = new Set<string>([
   "/proxies_seen",
+  // ADR-065
+  "/proxy_pool",
 ]);
 
 /**
@@ -210,6 +215,11 @@ const DELETE_ALLOWED_PATHS = new Set<string>([
  * - `POST /unregister`     — body `{ holder_id }` → atexit-style removal.
  * - `GET  /active_runners` — read-only snapshot for ops dashboards.
  *
+ * Proxy roster (RunnerRegistry DO, ADR-065):
+ * - `GET    /proxy_pool`        — the pool; full URLs for the main token, masked for the dashboard cookie.
+ * - `POST   /proxy_pool`        — body `{ name, http?, https?, position? }` → add or update one proxy.
+ * - `DELETE /proxy_pool?name=X` — remove one proxy.
+ *
  * Liveness:
  * - `GET  /health`  — unauthenticated 200 OK probe.
  *
@@ -218,7 +228,8 @@ const DELETE_ALLOWED_PATHS = new Set<string>([
  * `wrangler secret put PROXY_COORDINATOR_TOKEN`).  The same token also
  * derives the AES-GCM key used by GlobalLoginState to encrypt cookies at
  * rest, so rotating it forces the next runner to re-login (see
- * `src/global_login_state.ts`).
+ * `src/global_login_state.ts`).  One exception: `POST /proxy_pool` also accepts
+ * `PROXY_REGISTER_TOKEN`, which can add a proxy and nothing else (ADR-065).
  */
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -246,7 +257,8 @@ export default {
         env,
         readCookie(request, DASHBOARD_COOKIE_NAME),
       ));
-    if (!cookieAuth && !checkAuth(request, env)) {
+    const tokenAuth = checkAuth(request, env);
+    if (!cookieAuth && !tokenAuth && !checkRegisterAuth(request, env, url)) {
       return jsonResponse({ error: "unauthorized" }, 401);
     }
 
@@ -603,6 +615,32 @@ export default {
             request.method as "GET" | "DELETE",
             null,
           );
+        // ADR-065 — proxy roster. Only the access level decided here and the
+        // name reach the DO; client query parameters are never forwarded.
+        case "/proxy_pool": {
+          const method = request.method;
+          if (method !== "GET" && method !== "POST" && method !== "DELETE") {
+            return jsonResponse({ error: "method not allowed" }, 405);
+          }
+          const access: RosterAccess = tokenAuth ? "full" : cookieAuth ? "masked" : "register";
+          const query = new URLSearchParams({ access });
+          let body: unknown = null;
+          if (method === "POST") {
+            // Parsed here because the generic handler below logs the parser's
+            // message, which quotes the input and could contain a password.
+            try {
+              body = await request.json();
+            } catch {
+              /* rejected below */
+            }
+            if (typeof body !== "object" || body === null || Array.isArray(body)) {
+              return jsonResponse({ error: "invalid_json" }, 400);
+            }
+          } else if (method === "DELETE") {
+            query.set("name", url.searchParams.get("name") ?? "");
+          }
+          return await forwardToRunnerRegistryDo(env, `/do/proxy_pool?${query}`, method, body);
+        }
         // W5.3 — dynamic config singleton (ConfigState DO)
         case "/config": {
           if (request.method === "PATCH") {
@@ -714,6 +752,17 @@ function checkAuth(request: Request, env: Env): boolean {
 }
 
 /**
+ * ADR-065 — the token kept on proxy hosts by deployment scripts. It opens
+ * ``POST /proxy_pool`` only, so a compromised proxy cannot read the roster.
+ */
+function checkRegisterAuth(request: Request, env: Env, url: URL): boolean {
+  if (request.method !== "POST" || url.pathname !== "/proxy_pool") return false;
+  const token = env.PROXY_REGISTER_TOKEN;
+  const provided = extractBearerToken(request);
+  return Boolean(token && provided) && constantTimeEqual(provided, token!);
+}
+
+/**
  * Return the raw Bearer token from the request, or the empty string if
  * the header is absent / malformed. Used by W5.6 rate limiting to key
  * buckets by token without coupling to `checkAuth`'s validation logic.
@@ -759,6 +808,8 @@ const COOKIE_AUTH_PATHS = new Set<string>([
   // Phase-3 ADR-008 — dashboard reads these via cookie auth.
   "/movie_claim/stats",
   "/work/stats",
+  // ADR-065 — a cookie sees masked URLs only.
+  "/proxy_pool",
 ]);
 
 /** Routes inside ``/dashboard/*`` that bypass the normal auth gate
