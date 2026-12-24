@@ -298,6 +298,7 @@ describe("W5.1 dashboard — SPA read endpoints accept the cookie alone", () => 
     "/runners/history?from=0&to=1000",
     "/login/history?from=0&to=1000",
     "/config/history?from=0&to=1000",
+    "/proxy_pool",
   ];
 
   it.each(SPA_READ_PATHS)("GET %s: 200 with only the cookie", async (path) => {
@@ -401,5 +402,18 @@ describe("W5.1 dashboard — rate limit follows the validated credential", () =>
       },
     });
     expect(res.status).toBe(429);
+  });
+
+  it("the registration token does not draw on the dashboard bucket", async () => {
+    _seedRateLimitBucketForTesting("dashboard", 0, Date.now());
+    const res = await getRaw("/proxy_pool", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-register-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "A", http: "http://proxy.test.invalid:1" }),
+    });
+    expect(res.status).toBe(201);
   });
 });
