@@ -52,6 +52,7 @@ async function dumpState(proxyId: string) {
   return (await res.json()) as {
     cfEvents: number[];
     successEvents: number[];
+    failureEvents: number[];
     bannedUntil: number | null;
     bannedReason: string | null;
     banned: boolean;
@@ -178,15 +179,19 @@ describe("CF auto-ban escalation", () => {
     expect(state.bannedReason).toBeNull();
   });
 
-  it("generic failure reports do not count toward CF auto-ban threshold", async () => {
+  it("generic failure reports move neither the penalty nor the auto-ban", async () => {
     const proxy = `cfab-failure-${crypto.randomUUID()}`;
     for (let i = 0; i < 5; i++) {
-      await report(proxy, "failure");
+      expect(await report(proxy, "failure")).toMatchObject({
+        penalty_factor: 1,
+        recent_event_count: 0,
+      });
     }
-    await report(proxy, "cf");
+    expect(await report(proxy, "cf")).toMatchObject({ penalty_factor: 1.3 });
 
     const state = await dumpState(proxy);
-    expect(state.cfEvents.length).toBe(6);
+    expect(state.cfEvents.length).toBe(1);
+    expect(state.failureEvents.length).toBe(5);
     expect(state.banned).toBe(false);
     expect(state.bannedUntil).toBeNull();
     expect(state.bannedReason).toBeNull();

@@ -283,9 +283,9 @@ export function loadThrottleConfig(env: Env): ThrottleConfig {
     shortWindowSec: num(env.SHORT_WINDOW_SEC, 30),
     shortMax: num(env.SHORT_MAX, 3),
     longWindowSec: num(env.LONG_WINDOW_SEC, 300),
-    longMax: num(env.LONG_MAX, 30),
+    longMax: num(env.LONG_MAX, 22),
     extraWindowSec: num(env.EXTRA_WINDOW_SEC, 1800),
-    extraMax: num(env.EXTRA_MAX, 200),
+    extraMax: num(env.EXTRA_MAX, 110),
     penaltyWindowSec: num(env.PENALTY_WINDOW_SEC, 300),
     jitterMaxMs: num(env.JITTER_MAX_MS, 500),
   };

@@ -147,15 +147,17 @@ crons = ["* * * * *"]
 
 # Optional vars (non-secret).  Tuning the throttle windows here lets ops
 # adjust limits without redeploying client code.  Defaults match the Python
-# `TripleWindowThrottle` (30s/3, 300s/30, 1800s/200) and the Penalty TIERS
-# (1→1.30, 2→1.65, 4→2.00).
+# `TripleWindowThrottle` (30s/3, 300s/22, 1800s/110) and the Penalty TIERS
+# (1→1.30, 2→1.65, 4→2.00).  The limits are the hard ceiling of ADR-067 D2:
+# about 16 s per request and proxy even for a client that never sleeps.
+# Raise them only after a passed stage of its validation plan.
 [vars]
 SHORT_WINDOW_SEC = "30"
 SHORT_MAX = "3"
 LONG_WINDOW_SEC = "300"
-LONG_MAX = "30"
+LONG_MAX = "22"
 EXTRA_WINDOW_SEC = "1800"
-EXTRA_MAX = "200"
+EXTRA_MAX = "110"
 PENALTY_WINDOW_SEC = "300"
 # ADR-023 Phase 2 - recommendation ranking mode.
 # "shadow" (default): /recommend_proxy keeps existing heuristic ordering and

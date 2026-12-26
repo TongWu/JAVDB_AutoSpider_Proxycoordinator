@@ -5,7 +5,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import type { Env } from "../src/types";
+import { type Env, loadThrottleConfig } from "../src/types";
 
 declare module "cloudflare:test" {
   interface ProvidedEnv extends Env {}
@@ -433,11 +433,11 @@ describe("P1-A — backwards compat", () => {
     expect(r.banned).toBe(false);
   });
 
-  it("legacy kind=failure still pushes a cfEvent and updates penalty_factor", async () => {
+  it("kind=failure no longer updates penalty_factor (ADR-067 D4)", async () => {
     const proxy = `p1a-fail-back-${crypto.randomUUID()}`;
     await report(proxy, "failure");
     const r = await lease(proxy, 0);
-    expect(r.penalty_factor).toBe(1.3);
+    expect(r.penalty_factor).toBe(1.0);
   });
 });
 
@@ -481,14 +481,13 @@ describe("P2-D — health snapshot", () => {
     expect(r.penalty_factor).toBe(1.0);
   });
 
-  it("kind=failure bumps both cfEvents AND failureEvents", async () => {
+  it("kind=failure bumps failureEvents but not cfEvents", async () => {
     const proxy = `p2d-failure-${crypto.randomUUID()}`;
     await report(proxy, "failure");
     const r = await lease(proxy, 0);
     expect(r.health!.failure_count).toBe(1);
     expect(r.health!.success_count).toBe(0);
-    // failure also updates the penalty factor (legacy behaviour).
-    expect(r.penalty_factor).toBeGreaterThanOrEqual(1.3);
+    expect(r.penalty_factor).toBe(1.0);
   });
 
   it("score reflects success/failure ratio", async () => {
@@ -599,5 +598,13 @@ describe("E.4.3 — edge-case throttle tests", () => {
     for (const ts of s1.requestTimestamps) {
       expect(ts).toBeGreaterThan(now - 7200 * 1000);
     }
+  });
+});
+
+describe("throttle ceiling (ADR-067 D2)", () => {
+  it("is the same in wrangler.toml and in the fallbacks", () => {
+    const ceiling = { shortMax: 3, longMax: 22, extraMax: 110 };
+    expect(loadThrottleConfig(env as unknown as Env)).toMatchObject(ceiling);
+    expect(loadThrottleConfig({} as Env)).toMatchObject(ceiling);
   });
 });
